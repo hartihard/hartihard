@@ -698,12 +698,15 @@
     const dir = document.getElementById("dl-folder").value.trim();
     if (!dir) return;
     try {
-      await fetch("/settings", {
+      const r = await fetch("/settings", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({download_dir: dir})
       });
-      showToast("✅ Ordner gespeichert: " + dir);
+      const d = await r.json();
+      if (!r.ok) { showToast("❌ " + (d.error || "Ordner abgelehnt")); return; }
+      document.getElementById("dl-folder").value = d.config.download_dir;
+      showToast("✅ Ordner gespeichert: " + d.config.download_dir);
     } catch {
       showToast("❌ Fehler beim Speichern");
     }

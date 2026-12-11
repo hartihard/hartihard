@@ -1,16 +1,23 @@
 import os
 import re
-import ssl
 import json
+import logging
 import uuid
 import threading
 from pathlib import Path
 from flask import Flask, render_template, request, jsonify, send_from_directory
 import yt_dlp
 
-ssl._create_default_https_context = ssl._create_unverified_context
+from netguard import WEB_YDL_OPTS, InvalidInput, validate_download_dir, validate_url
 
 app = Flask(__name__)
+app.config["TRUSTED_HOSTS"] = ["localhost", "127.0.0.1"]
+log = logging.getLogger("videoload")
+
+HOST = "127.0.0.1"  # nur lokal erreichbar; TRUSTED_HOSTS passt dazu
+PORT = 5000
+MAX_ACTIVE_JOBS = 3
+MAX_FILESIZE = 4 * 1024 ** 3  # 4 GiB
 
 CONFIG_FILE = Path(__file__).parent / "config.json"
 DEFAULT_DOWNLOAD_DIR = Path.home() / "Videos" / "Downloads"
@@ -53,7 +60,10 @@ def save_config(cfg: dict) -> None:
 
 
 def get_download_dir() -> Path:
-    path = Path(load_config().get("download_dir", str(DEFAULT_DOWNLOAD_DIR)))
+    try:
+        path = validate_download_dir(load_config().get("download_dir", str(DEFAULT_DOWNLOAD_DIR)))
+    except InvalidInput:
+        path = DEFAULT_DOWNLOAD_DIR
     path.mkdir(parents=True, exist_ok=True)
     return path
 
@@ -97,13 +107,14 @@ def _run_download(job_id: str, url: str, quality: str) -> None:
                 jobs[job_id]["progress"] = 99
 
     ydl_opts = {
+        **WEB_YDL_OPTS,
         "format": format_spec,
         "outtmpl": output_template,
         "progress_hooks": [progress_hook],
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
-        "nocheckcertificate": True,
+        "max_filesize": MAX_FILESIZE,
         "merge_output_format": "mp4",
         "postprocessors": [],
     }
@@ -132,9 +143,10 @@ def _run_download(job_id: str, url: str, quality: str) -> None:
                 "title": title,
                 "dl_dir": str(dl_dir),
             })
-    except Exception as e:
+    except Exception:
+        log.exception("Download %s fehlgeschlagen", job_id)
         with jobs_lock:
-            jobs[job_id].update({"status": "error", "error": str(e)})
+            jobs[job_id].update({"status": "error", "error": "Download fehlgeschlagen"})
 
 
 @app.route("/")
@@ -155,20 +167,25 @@ def update_settings():
     data = request.json or {}
     cfg = load_config()
     if "download_dir" in data:
-        cfg["download_dir"] = data["download_dir"]
+        try:
+            path = validate_download_dir(data["download_dir"])
+        except InvalidInput as e:
+            return jsonify({"error": str(e)}), 400
+        path.mkdir(parents=True, exist_ok=True)
+        cfg["download_dir"] = str(path)
     save_config(cfg)
-    Path(cfg["download_dir"]).mkdir(parents=True, exist_ok=True)
     return jsonify({"ok": True, "config": cfg})
 
 
 @app.route("/info", methods=["POST"])
 def get_info():
-    url = (request.json or {}).get("url", "").strip()
-    if not url:
-        return jsonify({"error": "Keine URL angegeben"}), 400
     try:
-        with yt_dlp.YoutubeDL({"quiet": True, "no_warnings": True,
-                                "noplaylist": True, "nocheckcertificate": True}) as ydl:
+        url = validate_url((request.json or {}).get("url", ""))
+    except InvalidInput as e:
+        return jsonify({"error": str(e)}), 400
+    try:
+        with yt_dlp.YoutubeDL({**WEB_YDL_OPTS, "quiet": True, "no_warnings": True,
+                                "noplaylist": True}) as ydl:
             info = ydl.extract_info(url, download=False)
         platform, icon = detect_platform(url)
         return jsonify({
@@ -179,17 +196,23 @@ def get_info():
             "platform": platform,
             "icon":     icon,
         })
-    except Exception as e:
-        return jsonify({"error": str(e)}), 400
+    except Exception:
+        log.exception("Info-Abruf fehlgeschlagen")
+        return jsonify({"error": "Info konnte nicht geladen werden"}), 400
 
 
 @app.route("/download", methods=["POST"])
 def start_download():
     data = request.json or {}
-    url = data.get("url", "").strip()
     quality = data.get("quality", "best")
-    if not url:
-        return jsonify({"error": "Keine URL angegeben"}), 400
+    try:
+        url = validate_url(data.get("url", ""))
+    except InvalidInput as e:
+        return jsonify({"error": str(e)}), 400
+    with jobs_lock:
+        active = sum(1 for j in jobs.values() if j["status"] == "running")
+    if active >= MAX_ACTIVE_JOBS:
+        return jsonify({"error": "Zu viele laufende Downloads"}), 429
 
     job_id = uuid.uuid4().hex[:12]
     platform, icon = detect_platform(url)
@@ -237,5 +260,5 @@ def cleanup(job_id: str):
 
 if __name__ == "__main__":
     print(f"Download-Ordner: {get_download_dir()}")
-    print("Starte auf http://localhost:5000")
-    app.run(host="0.0.0.0", port=5000, debug=False)
+    print(f"Starte auf http://localhost:{PORT}")
+    app.run(host=HOST, port=PORT, debug=False)

@@ -17,7 +17,7 @@ echo ""
 
 # 1) yt-dlp installieren
 echo -e "${YELLOW}[1/4] Installiere yt-dlp und Flask...${NC}"
-pip3 install --user yt-dlp flask -q
+pip3 install --user --upgrade -r "$SCRIPT_DIR/requirements.txt" -q
 echo -e "${GREEN}      ✓ Pakete installiert${NC}"
 
 # 2) videoload Befehl anlegen
@@ -37,7 +37,7 @@ cat > "$HOME/.local/share/applications/kihub-downloader.desktop" << EOF
 [Desktop Entry]
 Name=KI Hub – Video Downloader
 Comment=Videos herunterladen fur ComfyUI, Fooocus und mehr
-Exec=python3 $SCRIPT_DIR/gui.py
+Exec=python3 "$SCRIPT_DIR/gui.py"
 Icon=applications-multimedia
 Terminal=false
 Type=Application

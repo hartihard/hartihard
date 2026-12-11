@@ -8,3 +8,4 @@ downloads/
 .env
 config.json
 venv/
+.pytest_cache/
