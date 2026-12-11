@@ -190,3 +190,12 @@ def test_erfolgreicher_download_liefert_datei(client, monkeypatch, tmp_path):
     webapp._run_download("j3", "https://www.youtube.com/watch?v=x", "best")
     assert webapp.jobs["j3"]["status"] == "done"
     assert webapp.jobs["j3"]["filename"] == "j3_clip.mp4"
+
+
+def test_cleanup_laufender_job_abgelehnt(client):
+    _start_job("j4")
+    assert client.delete("/cleanup/j4").status_code == 409
+    assert "j4" in webapp.jobs
+    webapp.jobs["j4"]["status"] = "error"
+    assert client.delete("/cleanup/j4").status_code == 200
+    assert "j4" not in webapp.jobs
