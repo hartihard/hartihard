@@ -260,7 +260,10 @@ def download_file(job_id: str):
 @app.route("/cleanup/<job_id>", methods=["DELETE"])
 def cleanup(job_id: str):
     with jobs_lock:
-        job = jobs.pop(job_id, None)
+        job = jobs.get(job_id)
+        if job and job["status"] == "running":
+            return jsonify({"error": "Download läuft noch"}), 409
+        jobs.pop(job_id, None)
     if job and job.get("filename"):
         dl_dir = Path(job.get("dl_dir", str(get_download_dir())))
         path = dl_dir / job["filename"]
