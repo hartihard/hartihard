@@ -111,3 +111,39 @@ def test_job_limit(client, monkeypatch):
     for _ in range(webapp.MAX_ACTIVE_JOBS):
         assert client.post("/download", json={"url": "https://www.youtube.com/watch?v=x"}).status_code == 200
     assert client.post("/download", json={"url": "https://www.youtube.com/watch?v=x"}).status_code == 429
+
+
+@pytest.mark.parametrize("url", ["http://[broken", "http://www.youtube.com:99999/", "http://[::1"])
+def test_kaputte_url_gibt_400_statt_500(client, url):
+    for endpoint in ("/info", "/download"):
+        assert client.post(endpoint, json={"url": url}).status_code == 400, (endpoint, url)
+
+
+def test_job_limit_bei_gleichzeitigen_anfragen(client, monkeypatch):
+    import threading
+    import time
+
+    RealThread = threading.Thread
+    monkeypatch.setattr(webapp.threading, "Thread", lambda *a, **k: type("T", (), {"start": lambda s: None})())
+    real_detect = webapp.detect_platform
+
+    def slow_detect(url):
+        time.sleep(0.01)  # Zeitfenster zwischen Prüfung und Eintrag vergrößern
+        return real_detect(url)
+
+    monkeypatch.setattr(webapp, "detect_platform", slow_detect)
+    codes = []
+    barrier = threading.Barrier(8)
+
+    def fire():
+        c = webapp.app.test_client()
+        barrier.wait()
+        codes.append(c.post("/download", json={"url": "https://www.youtube.com/watch?v=x"}).status_code)
+
+    workers = [RealThread(target=fire) for _ in range(8)]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    assert codes.count(200) == webapp.MAX_ACTIVE_JOBS
+    assert len([j for j in webapp.jobs.values() if j["status"] == "running"]) == webapp.MAX_ACTIVE_JOBS

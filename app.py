@@ -209,14 +209,12 @@ def start_download():
         url = validate_url(data.get("url", ""))
     except InvalidInput as e:
         return jsonify({"error": str(e)}), 400
-    with jobs_lock:
-        active = sum(1 for j in jobs.values() if j["status"] == "running")
-    if active >= MAX_ACTIVE_JOBS:
-        return jsonify({"error": "Zu viele laufende Downloads"}), 429
-
     job_id = uuid.uuid4().hex[:12]
     platform, icon = detect_platform(url)
     with jobs_lock:
+        active = sum(1 for j in jobs.values() if j["status"] == "running")
+        if active >= MAX_ACTIVE_JOBS:
+            return jsonify({"error": "Zu viele laufende Downloads"}), 429
         jobs[job_id] = {
             "status": "running", "progress": 0,
             "speed": "", "eta": "", "filename": None,

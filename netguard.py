@@ -33,12 +33,18 @@ def validate_url(url: str) -> str:
         raise InvalidInput("Keine URL angegeben")
     if len(url) > MAX_URL_LENGTH:
         raise InvalidInput("URL zu lang")
-    parts = urlsplit(url)
-    if parts.scheme.lower() not in ALLOWED_SCHEMES or not parts.hostname:
+    try:
+        parts = urlsplit(url)
+        hostname = parts.hostname
+        has_credentials = bool(parts.username or parts.password)
+        parts.port  # wirft ValueError bei ungültigem Port
+    except ValueError as exc:
+        raise InvalidInput("Ungültige URL") from exc
+    if parts.scheme.lower() not in ALLOWED_SCHEMES or not hostname:
         raise InvalidInput("Nur http(s)-URLs erlaubt")
-    if parts.username or parts.password:
+    if has_credentials:
         raise InvalidInput("URL mit Zugangsdaten nicht erlaubt")
-    addresses = _resolve(parts.hostname)
+    addresses = _resolve(hostname)
     if not addresses or not all(addr.is_global for addr in addresses):
         raise InvalidInput("Ziel nicht erlaubt")
     return url
