@@ -147,3 +147,46 @@ def test_job_limit_bei_gleichzeitigen_anfragen(client, monkeypatch):
         w.join()
     assert codes.count(200) == webapp.MAX_ACTIVE_JOBS
     assert len([j for j in webapp.jobs.values() if j["status"] == "running"]) == webapp.MAX_ACTIVE_JOBS
+
+
+def _start_job(job_id):
+    webapp.jobs[job_id] = {"status": "running", "progress": 0, "filename": None}
+
+
+def test_fehler_beim_ordner_gibt_slot_frei(client, monkeypatch):
+    def boom():
+        raise OSError("nicht beschreibbar")
+    monkeypatch.setattr(webapp, "get_download_dir", boom)
+    _start_job("j1")
+    webapp._run_download("j1", "https://www.youtube.com/watch?v=x", "best")
+    assert webapp.jobs["j1"]["status"] == "error"
+
+
+def test_uebersprungener_download_ist_fehler(client, monkeypatch, tmp_path):
+    class FakeYDL:
+        def __init__(self, opts): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def extract_info(self, url, download): return {"title": "zu gross"}
+    monkeypatch.setattr(webapp.yt_dlp, "YoutubeDL", FakeYDL)
+    monkeypatch.setattr(webapp, "get_download_dir", lambda: tmp_path)
+    _start_job("j2")
+    webapp._run_download("j2", "https://www.youtube.com/watch?v=x", "best")
+    assert webapp.jobs["j2"]["status"] == "error"
+    assert webapp.jobs["j2"]["filename"] is None
+
+
+def test_erfolgreicher_download_liefert_datei(client, monkeypatch, tmp_path):
+    class FakeYDL:
+        def __init__(self, opts): self.tmpl = opts["outtmpl"]
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def extract_info(self, url, download):
+            Path(self.tmpl.replace("%(title).80s", "clip").replace("%(ext)s", "mp4")).write_bytes(b"x")
+            return {"title": "clip"}
+    monkeypatch.setattr(webapp.yt_dlp, "YoutubeDL", FakeYDL)
+    monkeypatch.setattr(webapp, "get_download_dir", lambda: tmp_path)
+    _start_job("j3")
+    webapp._run_download("j3", "https://www.youtube.com/watch?v=x", "best")
+    assert webapp.jobs["j3"]["status"] == "done"
+    assert webapp.jobs["j3"]["filename"] == "j3_clip.mp4"

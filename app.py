@@ -79,7 +79,21 @@ jobs: dict[str, dict] = {}
 jobs_lock = threading.Lock()
 
 
+class DownloadFailed(Exception):
+    pass
+
+
 def _run_download(job_id: str, url: str, quality: str) -> None:
+    """Thread-Einstieg: jeder Fehler setzt den Job auf 'error' und gibt den Slot frei."""
+    try:
+        _download(job_id, url, quality)
+    except Exception:
+        log.exception("Download %s fehlgeschlagen", job_id)
+        with jobs_lock:
+            jobs[job_id].update({"status": "error", "error": "Download fehlgeschlagen"})
+
+
+def _download(job_id: str, url: str, quality: str) -> None:
     dl_dir = get_download_dir()
     output_template = str(dl_dir / f"{job_id}_%(title).80s.%(ext)s")
 
@@ -127,26 +141,25 @@ def _run_download(job_id: str, url: str, quality: str) -> None:
         }]
         ydl_opts["merge_output_format"] = None
 
-    try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            title = info.get("title", "Video")
+    with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        info = ydl.extract_info(url, download=True)
+        title = info.get("title", "Video")
 
-        files = sorted(dl_dir.glob(f"{job_id}_*"), key=lambda p: p.stat().st_mtime, reverse=True)
-        filename = files[0].name if files else None
+    # yt-dlp überspringt z. B. zu große Dateien ohne Exception: Ergebnis prüfen.
+    files = sorted((p for p in dl_dir.glob(f"{job_id}_*")
+                    if p.is_file() and not p.name.endswith((".part", ".ytdl"))),
+                   key=lambda p: p.stat().st_mtime, reverse=True)
+    if not files:
+        raise DownloadFailed("keine fertige Datei erzeugt")
 
-        with jobs_lock:
-            jobs[job_id].update({
-                "status": "done",
-                "progress": 100,
-                "filename": filename,
-                "title": title,
-                "dl_dir": str(dl_dir),
-            })
-    except Exception:
-        log.exception("Download %s fehlgeschlagen", job_id)
-        with jobs_lock:
-            jobs[job_id].update({"status": "error", "error": "Download fehlgeschlagen"})
+    with jobs_lock:
+        jobs[job_id].update({
+            "status": "done",
+            "progress": 100,
+            "filename": files[0].name,
+            "title": title,
+            "dl_dir": str(dl_dir),
+        })
 
 
 @app.route("/")
