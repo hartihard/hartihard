@@ -143,7 +143,7 @@
       cursor: pointer;
       font-size: 0.8rem;
       padding: 8px;
-      transition: all .2s;
+      transition: background .2s, color .2s, border-color .2s;
     }
     .btn-save:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
 
@@ -235,7 +235,7 @@
       font-size: 0.82rem;
       font-weight: 600;
       padding: 7px 15px;
-      transition: all .15s;
+      transition: background .15s, color .15s, border-color .15s;
     }
     .qbtn:hover { border-color: var(--accent2); color: var(--accent2); }
     .qbtn.active { background: #3b1578; border-color: var(--accent2); color: var(--accent2); }
@@ -295,6 +295,19 @@
       animation: shimmer 2s linear infinite;
     }
     @keyframes shimmer { 0% { background-position: 0% } 100% { background-position: 200% } }
+
+    .sr-only {
+      position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        animation: none !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
 
     /* ── Result ── */
     #result { display: none; margin-top: 20px; }
@@ -365,7 +378,7 @@
       z-index: 999;
       opacity: 0;
       transform: translateY(12px);
-      transition: all .3s;
+      transition: opacity .3s, transform .3s;
       pointer-events: none;
     }
     .toast.show { opacity: 1; transform: translateY(0); }
@@ -422,7 +435,7 @@
 
   <div class="settings-box">
     <h3>Einstellungen</h3>
-    <label class="settings-label">Download-Ordner</label>
+    <label class="settings-label" for="dl-folder">Download-Ordner</label>
     <input class="settings-input" id="dl-folder" type="text" value="{{ download_dir }}" placeholder="~/Videos/Downloads">
     <button class="btn-save" onclick="saveSettings()">Ordner speichern</button>
   </div>
@@ -439,10 +452,11 @@
 
     <!-- URL Input -->
     <div class="url-wrap">
-      <input id="url" type="url" placeholder="Video-URL hier einfugen …" autocomplete="off" spellcheck="false">
+      <label for="url" class="sr-only">Video-URL</label>
+      <input id="url" type="url" placeholder="Video-URL hier einfügen …" autocomplete="off" spellcheck="false">
       <div class="btn-group-url">
-        <button class="btn-paste" onclick="pasteURL()">Einf.</button>
-        <button class="btn-clear" onclick="clearURL()">✕</button>
+        <button class="btn-paste" onclick="pasteURL()" aria-label="URL aus Zwischenablage einfügen">Einf.</button>
+        <button class="btn-clear" onclick="clearURL()" aria-label="URL löschen">✕</button>
       </div>
     </div>
 
@@ -604,6 +618,7 @@
       const d = await r.json();
       if (d.error) return;
       document.getElementById("prev-thumb").src = d.thumbnail || "";
+      document.getElementById("prev-thumb").alt = d.title || "";
       document.getElementById("prev-title").textContent = d.title;
       const dur = d.duration ? fmtDur(d.duration) : "";
       document.getElementById("prev-meta").textContent =
@@ -698,12 +713,15 @@
     const dir = document.getElementById("dl-folder").value.trim();
     if (!dir) return;
     try {
-      await fetch("/settings", {
+      const r = await fetch("/settings", {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({download_dir: dir})
       });
-      showToast("✅ Ordner gespeichert: " + dir);
+      const d = await r.json();
+      if (!r.ok) { showToast("❌ " + (d.error || "Ordner abgelehnt")); return; }
+      document.getElementById("dl-folder").value = d.config.download_dir;
+      showToast("✅ Ordner gespeichert: " + d.config.download_dir);
     } catch {
       showToast("❌ Fehler beim Speichern");
     }

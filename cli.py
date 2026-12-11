@@ -5,10 +5,8 @@ Verwendung: videoload <URL> [--ziel comfyui|fooocus|<pfad>] [--qualitaet best|10
 """
 import argparse
 import sys
-import ssl
 from pathlib import Path
 
-ssl._create_default_https_context = ssl._create_unverified_context
 
 ZIELE = {
     "comfyui": [
@@ -66,7 +64,6 @@ def download(url: str, ziel: Path, qualitaet: str, audio_only: bool = False) -> 
     opts = {
         "format": fmt,
         "outtmpl": output,
-        "nocheckcertificate": True,
         "noplaylist": True,
         "merge_output_format": "mp4",
     }
@@ -135,8 +132,7 @@ Beispiele:
     if args.info:
         try:
             import yt_dlp
-            ssl._create_default_https_context = ssl._create_unverified_context
-            with yt_dlp.YoutubeDL({"quiet": True, "nocheckcertificate": True}) as ydl:
+            with yt_dlp.YoutubeDL({"quiet": True}) as ydl:
                 info = ydl.extract_info(args.url, download=False)
             print(f"\nTitel:    {info.get('title')}")
             print(f"Kanal:    {info.get('uploader')}")

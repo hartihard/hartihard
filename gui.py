@@ -3,13 +3,11 @@
 KI Hub – Desktop App
 Video Downloader mit ComfyUI & Fooocus Integration
 """
-import ssl
 import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
 
-ssl._create_default_https_context = ssl._create_unverified_context
 
 # ── Farben ─────────────────────────────────────────────────────────────────
 BG        = "#0d0d18"
@@ -278,8 +276,7 @@ class KIHubApp(tk.Tk):
         opts = {
             "format": fmt_map.get(quality, fmt_map["best"]),
             "outtmpl": output,
-            "nocheckcertificate": True,
-            "noplaylist": True,
+                "noplaylist": True,
             "merge_output_format": "mp4",
             "quiet": True,
             "no_warnings": True,
